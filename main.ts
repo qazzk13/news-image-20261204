@@ -24,6 +24,12 @@ function pngSize(buf) {
 
 const size = pngSize(bytes);
 if (!size) throw new Error('entry.png is not a PNG');
+// The gate wants a whole image, not a truncated one: a complete PNG ends
+// with the IEND chunk (length 0, type 'IEND', its CRC) in the last 12 bytes.
+const tail = bytes.subarray(bytes.length - 12);
+if (tail.readUInt32BE(0) !== 0 || tail.toString('ascii', 4, 8) !== 'IEND') {
+  throw new Error('entry.png does not end with an IEND chunk (truncated?)');
+}
 if (bytes.length > MAX_BYTES) throw new Error(`entry.png is ${bytes.length} bytes, over the 1 MiB gate limit`);
 if (size.w > MAX_SIDE || size.h > MAX_SIDE) throw new Error(`entry.png is ${size.w}x${size.h}, over the 1024px gate limit`);
 
