@@ -24,10 +24,12 @@ if (!data.subarray(0, 8).equals(PNG_MAGIC)) {
 let offset = 8;
 let width = 0;
 let height = 0;
+let chunks = 0;
 let sawIend = false;
 while (offset + 8 <= data.length) {
   const len = data.readUInt32BE(offset);
   const type = data.toString('ascii', offset + 4, offset + 8);
+  chunks += 1;
   if (type === 'IHDR') {
     width = data.readUInt32BE(offset + 8);
     height = data.readUInt32BE(offset + 12);
@@ -50,4 +52,4 @@ if (data.length > LIMIT_BYTES) {
 const target = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
 fs.mkdirSync(target, { recursive: true });
 fs.writeFileSync(path.join(target, 'entry.png'), data);
-console.log(`wrote ${path.join(target, 'entry.png')} (${width}x${height}, ${data.length} bytes)`);
+console.log(`wrote ${path.join(target, 'entry.png')} (${width}x${height}, ${data.length} bytes, ${chunks} chunks walked)`);
