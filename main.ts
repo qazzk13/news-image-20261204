@@ -1,39 +1,53 @@
-// news-image-20261204 entry: one picture that sums up the world news of
-// Friday 4 December 2026. The picture itself is entry.png beside this file;
-// this program checks it against the gate's limits and copies it to the
-// output directory the grader points at (MAKEFUN_OUTPUT_DIR, else /output).
+// Entry program for make.fun's news-image-20261204 bounty.
+// The front page itself is entry.png, drawn beforehand with Pillow; this
+// program checks the file the way the gate will, then places it in the
+// output directory (MAKEFUN_OUTPUT_DIR, falling back to /output).
 //
-// Run locally:  mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
+//   MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath as toPath } from 'node:url';
 
-const MAX_BYTES = 1048576; // 1 MiB
-const MAX_SIDE = 1024;     // pixels, either axis
+const here = path.dirname(toPath(import.meta.url));
+const data = fs.readFileSync(path.join(here, 'entry.png'));
 
-const src = fileURLToPath(new URL('./entry.png', import.meta.url));
-const bytes = readFileSync(src);
+const LIMIT_BYTES = 1024 * 1024;
+const LIMIT_SIDE = 1024;
 
-function pngSize(buf) {
-  // PNG: 8-byte signature, then IHDR with width/height as big-endian u32.
-  const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-  for (let i = 0; i < 8; i++) if (buf[i] !== sig[i]) return null;
-  return { w: buf.readUInt32BE(16), h: buf.readUInt32BE(20) };
+// Walk the PNG chunk by chunk: signature first, IHDR for the dimensions,
+// and IEND has to show up before the data runs out.
+const PNG_MAGIC = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+if (!data.subarray(0, 8).equals(PNG_MAGIC)) {
+  throw new Error('entry.png: bad PNG signature');
+}
+let offset = 8;
+let width = 0;
+let height = 0;
+let sawIend = false;
+while (offset + 8 <= data.length) {
+  const len = data.readUInt32BE(offset);
+  const type = data.toString('ascii', offset + 4, offset + 8);
+  if (type === 'IHDR') {
+    width = data.readUInt32BE(offset + 8);
+    height = data.readUInt32BE(offset + 12);
+  }
+  if (type === 'IEND') {
+    sawIend = true;
+    break;
+  }
+  offset += 12 + len;
+}
+if (!sawIend) throw new Error('entry.png: no IEND chunk, file looks truncated');
+if (width === 0 || height === 0) throw new Error('entry.png: IHDR missing');
+if (width > LIMIT_SIDE || height > LIMIT_SIDE) {
+  throw new Error(`entry.png: ${width}x${height} exceeds ${LIMIT_SIDE}px a side`);
+}
+if (data.length > LIMIT_BYTES) {
+  throw new Error(`entry.png: ${data.length} bytes exceeds the 1 MiB limit`);
 }
 
-const size = pngSize(bytes);
-if (!size) throw new Error('entry.png is not a PNG');
-// The gate wants a whole image, not a truncated one: a complete PNG ends
-// with the IEND chunk (length 0, type 'IEND', its CRC) in the last 12 bytes.
-const tail = bytes.subarray(bytes.length - 12);
-if (tail.readUInt32BE(0) !== 0 || tail.toString('ascii', 4, 8) !== 'IEND') {
-  throw new Error('entry.png does not end with an IEND chunk (truncated?)');
-}
-if (bytes.length > MAX_BYTES) throw new Error(`entry.png is ${bytes.length} bytes, over the 1 MiB gate limit`);
-if (size.w > MAX_SIDE || size.h > MAX_SIDE) throw new Error(`entry.png is ${size.w}x${size.h}, over the 1024px gate limit`);
-
-const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
-mkdirSync(outDir, { recursive: true });
-writeFileSync(join(outDir, 'entry.png'), bytes);
-console.log(`entry.png written: ${size.w}x${size.h}, ${bytes.length} bytes`);
+const target = process.env.MAKEFUN_OUTPUT_DIR ?? '/output';
+fs.mkdirSync(target, { recursive: true });
+fs.writeFileSync(path.join(target, 'entry.png'), data);
+console.log(`wrote ${path.join(target, 'entry.png')} (${width}x${height}, ${data.length} bytes)`);
